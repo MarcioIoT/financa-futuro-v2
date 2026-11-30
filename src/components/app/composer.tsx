@@ -1,4 +1,5 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { comoLancamento, gravarFila, isPendente, lerFila, novoPendente, semConexao, type NovoLancamento } from "@/lib/offline-queue";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -48,8 +49,50 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
     return [...s];
   }, [tipo, existentes]);
 
+  // Fila offline: lançamentos feitos sem internet ficam no dispositivo e sobem quando a conexão volta.
+  const enviando = useRef(false);
+  const enviarFila = useCallback(async () => {
+    if (enviando.current || !navigator.onLine) return;
+    enviando.current = true;
+    let enviados = 0;
+    try {
+      for (const p of lerFila()) {
+        try {
+          const novo = await save({ data: p.input });
+          gravarFila(lerFila().filter((x) => x.tempId !== p.tempId));
+          qc.setQueryData<Lancamento[]>(LANC_KEY, (old) => {
+            const lista = old ?? [];
+            return lista.some((l) => l.id === p.tempId) ? lista.map((l) => (l.id === p.tempId ? novo : l)) : [novo, ...lista];
+          });
+          enviados++;
+        } catch (err) {
+          if (semConexao(err, navigator.onLine)) break;
+          console.error("Lançamento pendente recusado pela planilha", err);
+          break;
+        }
+      }
+    } finally { enviando.current = false; }
+    if (enviados) toast.success(enviados === 1 ? "Lançamento pendente enviado à planilha" : `${enviados} lançamentos pendentes enviados à planilha`);
+  }, [qc, save]);
+
+  useEffect(() => {
+    void enviarFila();
+    const onOnline = () => void enviarFila();
+    window.addEventListener("online", onOnline);
+    const t = window.setInterval(() => { if (lerFila().length) void enviarFila(); }, 60_000);
+    return () => { window.removeEventListener("online", onOnline); window.clearInterval(t); };
+  }, [enviarFila]);
+
+  const enfileirar = (input: NovoLancamento) => {
+    const p = novoPendente(input);
+    gravarFila([...lerFila(), p]);
+    qc.setQueryData<Lancamento[]>(LANC_KEY, (old) => [comoLancamento(p), ...(old ?? [])]);
+    toast("Sem conexão: lançamento guardado no aparelho", { description: "Ele será enviado à planilha assim que a internet voltar." });
+    setOpen(false);
+  };
+
   const m = useMutation({
-    mutationFn: (input: { data: string; tipo: Tipo; categoria: string; descricao: string; valor: number; pagamento: string; classificacao: string }) =>
+    mutationFn: (input: NovoLancamento) =>
       editId ? update({ data: { ...input, id: editId } }) : save({ data: input }),
     onSuccess: (novo) => {
       qc.setQueryData<Lancamento[]>(LANC_KEY, (old) =>
@@ -57,7 +100,10 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       toast.success(editId ? "Lançamento atualizado na planilha" : "Lançamento salvo na planilha", { description: `${novo.categoria} · ${fmt(novo.valor)}` });
       setOpen(false);
     },
-    onError: () => toast.error("Não foi possível salvar", { description: "Confira sua conexão e tente de novo." }),
+    onError: (err, input) => {
+      if (!editId && semConexao(err, navigator.onLine)) return enfileirar(input);
+      toast.error("Não foi possível salvar", { description: "Confira sua conexão e tente de novo." });
+    },
   });
 
   const del = useMutation({
@@ -74,6 +120,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
     setConfirmar(false); setEditId(null); setTipo(t ?? "Despesa Variável"); setCents(0); setCategoria(""); setDescricao(""); setData(hoje()); setPagamento(""); setClassificacao(""); setOpen(true);
   };
   const editar = (l: Lancamento) => {
+    if (isPendente(l)) { toast("Este lançamento ainda está aguardando conexão", { description: "Você poderá editá-lo depois que ele chegar à planilha." }); return; }
     setConfirmar(false); setEditId(l.id); setTipo(l.tipo); setCents(Math.round(l.valor * 100)); setCategoria(l.categoria);
     setDescricao(l.descricao); setData(l.data); setPagamento(l.pagamento ?? ""); setClassificacao(l.classificacao ?? ""); setOpen(true);
   };
@@ -91,7 +138,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
             <DrawerDescription>{editId ? "A linha deste lançamento é atualizada na planilha." : "Vai direto para a aba Lancamentos da planilha."}</DrawerDescription>
           </DrawerHeader>
           <form className="max-h-[75vh] space-y-5 overflow-y-auto px-4 pb-6"
-            onSubmit={(e) => { e.preventDefault(); if (valido) m.mutate({ data, tipo, categoria, descricao, valor: cents / 100, pagamento, classificacao: tipo === "Ganho" ? "" : classificacao }); }}>
+            onSubmit={(e) => { e.preventDefault(); if (!valido) return; const entrada = { data, tipo, categoria, descricao, valor: cents / 100, pagamento, classificacao: tipo === "Ganho" ? "" : classificacao }; if (!editId && !navigator.onLine) enfileirar(entrada); else m.mutate(entrada); }}>
             <div role="radiogroup" aria-label="Tipo" className="grid grid-cols-3 gap-1 rounded-full bg-muted p-1">
               {TIPOS.map((t) => (
                 <button key={t} type="button" role="radio" aria-checked={tipo === t} onClick={() => { setTipo(t); setCategoria(""); }}

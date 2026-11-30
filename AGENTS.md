@@ -36,3 +36,4 @@ use the editor.
 - Keep the public spreadsheet identifier and sheet-specific cache keys in src/lib/sheets.config.ts. Why: switching sheets must not reuse data from the previous document.
 - PWA is manifest-only (public/manifest.webmanifest + public/icons); no app-shell service worker. Why: offline already comes from the localStorage mirror and a SW risks stale previews.
 - Install entry point is the discreet InstallButton in each page header (src/components/app/install-button.tsx). Why: user chose a discreet button over a banner.
+- Offline launches queue in localStorage (src/lib/offline-queue.ts) and are flushed by ComposerProvider on the online event, on load and every 60s; pending rows are merged into Lancamentos with a "pendente-" id and cannot be edited. Why: user wants launches made without internet sent automatically later.

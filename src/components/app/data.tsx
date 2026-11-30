@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { getLancamentos } from "@/lib/sheets.functions";
 import type { Lancamento } from "@/lib/finance";
 import { LANC_KEY, LANC_STORE as STORE } from "@/lib/sheets.config";
+import { lerFila, mesclarPendentes } from "@/lib/offline-queue";
 
 export { LANC_KEY } from "@/lib/sheets.config";
 
@@ -10,7 +11,7 @@ export function useLancamentos() {
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: LANC_KEY,
-    queryFn: () => getLancamentos(),
+    queryFn: async () => mesclarPendentes(await getLancamentos(), lerFila()),
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: false,
     retry: 1,
