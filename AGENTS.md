@@ -28,3 +28,11 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+- Google Sheets is the only datastore; read/append via server functions in src/lib/sheets.functions.ts through the connector gateway. Why: user wants the sheet as the base.
+- All metrics are computed client-side from Lancamentos in src/lib/finance.ts (tested in src/test/finance.test.ts). Why: independent of per-year tabs, fast.
+- Lancamentos cached 5 min in React Query and mirrored to localStorage for instant/offline load; new rows are appended to the cache instead of refetching. Why: Sheets quota (60 req/min).
+- Keep the public spreadsheet identifier and sheet-specific cache keys in src/lib/sheets.config.ts. Why: switching sheets must not reuse data from the previous document.
+- PWA is manifest-only (public/manifest.webmanifest + public/icons); no app-shell service worker. Why: offline already comes from the localStorage mirror and a SW risks stale previews.
+- Install entry point is the discreet InstallButton in each page header (src/components/app/install-button.tsx). Why: user chose a discreet button over a banner.

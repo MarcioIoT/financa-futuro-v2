@@ -37,6 +37,20 @@
   --radius-2xl: calc(var(--radius) + 8px);
   --radius-3xl: calc(var(--radius) + 12px);
   --radius-4xl: calc(var(--radius) + 16px);
+  --font-sans: "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --color-income: var(--income);
+  --color-fixed: var(--fixed);
+  --color-fixed-strong: var(--fixed-strong);
+  --color-variable: var(--variable);
+  --color-balance: var(--balance);
+  --color-balance-strong: var(--balance-strong);
+  --color-surplus: var(--surplus);
+  --color-surplus-bg: var(--surplus-bg);
+  --color-deficit: var(--deficit);
+  --color-deficit-bg: var(--deficit-bg);
+  --color-deficit-strong: var(--deficit-strong);
+  --shadow-card: var(--shadow-card-v);
+  --shadow-glow: var(--shadow-glow-v);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -110,38 +124,39 @@
 
 .dark {
   color-scheme: dark;
-  --background: oklch(0.129 0.042 264.695);
-  --foreground: oklch(0.984 0.003 247.858);
-  --card: oklch(0.208 0.042 265.755);
-  --card-foreground: oklch(0.984 0.003 247.858);
-  --popover: oklch(0.208 0.042 265.755);
-  --popover-foreground: oklch(0.984 0.003 247.858);
-  --primary: oklch(0.929 0.013 255.508);
-  --primary-foreground: oklch(0.208 0.042 265.755);
-  --secondary: oklch(0.279 0.041 260.031);
-  --secondary-foreground: oklch(0.984 0.003 247.858);
-  --muted: oklch(0.279 0.041 260.031);
-  --muted-foreground: oklch(0.704 0.04 256.788);
-  --accent: oklch(0.279 0.041 260.031);
-  --accent-foreground: oklch(0.984 0.003 247.858);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.984 0.003 247.858);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.551 0.027 264.364);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.208 0.042 265.755);
-  --sidebar-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-accent: oklch(0.279 0.041 260.031);
-  --sidebar-accent-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.551 0.027 264.364);
+  --background: oklch(0.155 0.014 262);
+  --foreground: oklch(0.97 0.004 260);
+  --card: oklch(0.2 0.016 262);
+  --card-foreground: oklch(0.97 0.004 260);
+  --popover: oklch(0.2 0.016 262);
+  --popover-foreground: oklch(0.97 0.004 260);
+  --primary: oklch(0.97 0.004 260);
+  --primary-foreground: oklch(0.17 0.014 262);
+  --secondary: oklch(0.26 0.017 262);
+  --secondary-foreground: oklch(0.97 0.004 260);
+  --muted: oklch(0.25 0.016 262);
+  --muted-foreground: oklch(0.7 0.02 258);
+  --accent: oklch(0.27 0.017 262);
+  --accent-foreground: oklch(0.97 0.004 260);
+  --destructive: oklch(0.65 0.2 25);
+  --destructive-foreground: oklch(0.98 0 0);
+  --border: oklch(1 0 0 / 8%);
+  --input: oklch(1 0 0 / 12%);
+  --ring: oklch(0.623 0.188 259.8);
+  --income: oklch(0.696 0.149 162.5);
+  --fixed: oklch(0.554 0.041 257.4);
+  --fixed-strong: oklch(0.711 0.035 256.8);
+  --variable: oklch(0.769 0.165 70.1);
+  --balance: oklch(0.623 0.188 259.8);
+  --balance-strong: oklch(0.72 0.15 255);
+  --surplus: oklch(0.448 0.108 151.3);
+  --surplus-bg: oklch(0.962 0.044 156.7);
+  --deficit: oklch(0.444 0.161 26.9);
+  --deficit-bg: oklch(0.936 0.031 17.7);
+  --deficit-strong: oklch(0.7 0.17 22);
+  --shadow-card-v: 0 1px 0 0 oklch(1 0 0 / 4%) inset, 0 12px 30px -18px oklch(0 0 0 / 60%);
+  --shadow-glow-v: 0 6px 20px -6px color-mix(in oklab, var(--balance) 70%, transparent);
+  --hero: radial-gradient(120% 140% at 100% 0%, color-mix(in oklab, var(--balance) 22%, transparent), transparent 60%), var(--card);
 }
 
 @layer base {
@@ -154,3 +169,9 @@
     color: var(--color-foreground);
   }
 }
+
+@utility bg-hero {
+  background: var(--hero);
+}
+
+body { font-family: var(--font-sans); -webkit-tap-highlight-color: transparent; }
