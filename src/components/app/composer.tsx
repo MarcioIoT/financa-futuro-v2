@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
-import { addLancamento, deleteLancamento, updateLancamento } from "@/lib/sheets.functions";
+import { addLancamento, addParcelado, deleteLancamento, updateLancamento } from "@/lib/sheets.functions";
 import { CATEGORIAS_PADRAO, CLASSIFICACOES, FORMAS_PAGAMENTO, TIPOS, fmt, type Lancamento, type Tipo } from "@/lib/finance";
 import { cn } from "@/lib/utils";
 import { LANC_KEY } from "./data";
@@ -36,10 +36,12 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
   const [pagamento, setPagamento] = useState("");
   const [classificacao, setClassificacao] = useState("");
   const [editId, setEditId] = useState<string | null>(null);
+  const [parcelas, setParcelas] = useState(1);
   const qc = useQueryClient();
   const save = useServerFn(addLancamento);
   const update = useServerFn(updateLancamento);
   const remove = useServerFn(deleteLancamento);
+  const saveParc = useServerFn(addParcelado);
   const [confirmar, setConfirmar] = useState(false);
 
   const existentes = qc.getQueryData<Lancamento[]>(LANC_KEY) ?? [];
@@ -106,6 +108,20 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
     },
   });
 
+  const mp = useMutation({
+    mutationFn: (input: NovoLancamento & { tipo: "Despesa Fixa" | "Despesa Variável" }) => saveParc({ data: { ...input, parcelas, hoje: hoje() } }),
+    onSuccess: (novos) => {
+      qc.setQueryData<Lancamento[]>(LANC_KEY, (old) => [...[...novos].reverse(), ...(old ?? [])]);
+      const ult = novos[novos.length - 1];
+      toast.success(`${novos.length} parcelas lançadas na planilha`, { description: `${fmt(novos[0]?.valor ?? 0)} por mês${ult ? ` até ${ult.data.slice(5, 7)}/${ult.ano}` : ""}` });
+      setOpen(false);
+    },
+    onError: (err) => {
+      toast.error(semConexao(err, navigator.onLine) ? "Compras parceladas precisam de internet" : "Não foi possível salvar o parcelamento",
+        { description: "Confira sua conexão e tente de novo." });
+    },
+  });
+
   const del = useMutation({
     mutationFn: (id: string) => remove({ data: { id } }),
     onSuccess: ({ id }) => {
@@ -117,7 +133,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
   });
 
   const abrir = (t?: Tipo) => {
-    setConfirmar(false); setEditId(null); setTipo(t ?? "Despesa Variável"); setCents(0); setCategoria(""); setDescricao(""); setData(hoje()); setPagamento(""); setClassificacao(""); setOpen(true);
+    setConfirmar(false); setEditId(null); setTipo(t ?? "Despesa Variável"); setCents(0); setCategoria(""); setDescricao(""); setData(hoje()); setPagamento(""); setClassificacao(""); setParcelas(1); setOpen(true);
   };
   const editar = (l: Lancamento) => {
     if (isPendente(l)) { toast("Este lançamento ainda está aguardando conexão", { description: "Você poderá editá-lo depois que ele chegar à planilha." }); return; }
@@ -126,6 +142,9 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
   };
 
   const valido = cents > 0 && categoria && data;
+  const podeParcelar = !editId && tipo !== "Ganho";
+  const nParc = podeParcelar ? parcelas : 1;
+  const salvando = m.isPending || mp.isPending;
 
   return (
     <Ctx.Provider value={abrir}>
@@ -138,7 +157,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
             <DrawerDescription>{editId ? "A linha deste lançamento é atualizada na planilha." : "Vai direto para a aba Lancamentos da planilha."}</DrawerDescription>
           </DrawerHeader>
           <form className="max-h-[75vh] space-y-5 overflow-y-auto px-4 pb-6"
-            onSubmit={(e) => { e.preventDefault(); if (!valido) return; const entrada = { data, tipo, categoria, descricao, valor: cents / 100, pagamento, classificacao: tipo === "Ganho" ? "" : classificacao }; if (!editId && !navigator.onLine) enfileirar(entrada); else m.mutate(entrada); }}>
+            onSubmit={(e) => { e.preventDefault(); if (!valido) return; const entrada = { data, tipo, categoria, descricao, valor: cents / 100, pagamento, classificacao: tipo === "Ganho" ? "" : classificacao }; if (nParc > 1 && entrada.tipo !== "Ganho") { if (!navigator.onLine) { toast.error("Compras parceladas precisam de internet", { description: "Conecte-se e tente de novo." }); return; } mp.mutate({ ...entrada, tipo: entrada.tipo }); return; } if (!editId && !navigator.onLine) enfileirar(entrada); else m.mutate(entrada); }}>
             <div role="radiogroup" aria-label="Tipo" className="grid grid-cols-3 gap-1 rounded-full bg-muted p-1">
               {TIPOS.map((t) => (
                 <button key={t} type="button" role="radio" aria-checked={tipo === t} onClick={() => { setTipo(t); setCategoria(""); }}
@@ -148,12 +167,35 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
               ))}
             </div>
             <label className="block text-center">
-              <span className="text-xs text-muted-foreground">Valor</span>
+              <span className="text-xs text-muted-foreground">{nParc > 1 ? "Valor de cada parcela" : "Valor"}</span>
               <input aria-label="Valor" inputMode="numeric" autoFocus={!editId} value={fmt(cents / 100)}
                 onChange={(e) => { const d = e.target.value.replace(/\D/g, "").slice(0, 11); setCents(Number(d || 0)); }}
                 className={cn("mt-1 w-full bg-transparent text-center text-4xl font-semibold tabular-nums outline-hidden",
                   tipo === "Ganho" ? "text-income" : tipo === "Despesa Fixa" ? "text-fixed-strong" : "text-variable")} />
+              {nParc > 1 && cents > 0 && <span className="mt-1 block text-xs text-muted-foreground tabular-nums">{nParc}x · total {fmt((cents * nParc) / 100)}</span>}
             </label>
+            {podeParcelar && (
+            <div>
+              <p className="mb-2 text-xs text-muted-foreground">Condição</p>
+              <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
+                <div role="radiogroup" aria-label="À vista ou parcelado" className="flex rounded-full bg-muted p-1 text-xs">
+                  <button type="button" role="radio" aria-checked={parcelas === 1} onClick={() => setParcelas(1)}
+                    className={cn("rounded-full px-3 py-1.5 font-semibold", parcelas === 1 ? "bg-foreground text-background" : "text-muted-foreground")}>À vista</button>
+                  <button type="button" role="radio" aria-checked={parcelas > 1} onClick={() => setParcelas((p) => (p > 1 ? p : 2))}
+                    className={cn("rounded-full px-3 py-1.5 font-semibold", parcelas > 1 ? "bg-foreground text-background" : "text-muted-foreground")}>Parcelado</button>
+                </div>
+                {parcelas > 1 && (
+                  <label className="flex min-w-0 items-center justify-end gap-2 text-sm">
+                    <span className="text-xs text-muted-foreground">Nº de parcelas</span>
+                    <input aria-label="Número de parcelas" type="number" inputMode="numeric" min={2} max={72} value={parcelas}
+                      onChange={(e) => setParcelas(Math.min(72, Math.max(2, Number(e.target.value) || 2)))}
+                      className="w-16 rounded-xl border border-border bg-background px-2 py-1.5 text-center text-sm tabular-nums outline-hidden focus:border-ring" />
+                  </label>
+                )}
+              </div>
+              {parcelas > 1 && <p className="mt-2 text-xs text-muted-foreground">A data abaixo é a da 1ª parcela. As demais entram mês a mês na planilha.</p>}
+            </div>
+            )}
             <div>
               <p className="mb-2 text-xs text-muted-foreground">Categoria</p>
               <div className="flex flex-wrap gap-2">
@@ -187,13 +229,13 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
               <label className="block min-w-0"><span className="text-xs text-muted-foreground">Descrição</span>
                 <input value={descricao} maxLength={140} onChange={(e) => setDescricao(e.target.value)} placeholder="Ex.: Mercado da semana"
                   className="mt-1 w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm outline-hidden focus:border-ring" /></label>
-              <label className="block"><span className="text-xs text-muted-foreground">Data</span>
+              <label className="block"><span className="text-xs text-muted-foreground">{nParc > 1 ? "1ª parcela" : "Data"}</span>
                 <input type="date" value={data} required onChange={(e) => setData(e.target.value)}
                   className="mt-1 w-full rounded-xl border border-border bg-background px-2 py-2.5 text-sm outline-hidden [color-scheme:dark]" /></label>
             </div>
-            <button type="submit" disabled={!valido || m.isPending}
+            <button type="submit" disabled={!valido || salvando}
               className="w-full rounded-full bg-primary py-3.5 text-sm font-semibold text-primary-foreground transition disabled:opacity-40">
-              {m.isPending ? "Salvando na planilha…" : editId ? "Salvar alterações" : "Salvar lançamento"}
+              {salvando ? "Salvando na planilha…" : editId ? "Salvar alterações" : nParc > 1 ? `Lançar ${nParc} parcelas` : "Salvar lançamento"}
             </button>
             {editId && (confirmar ? (
               <div className="grid grid-cols-2 gap-2">

@@ -225,3 +225,27 @@ export const fmt0 = (v: number) => brl0.format(v).replace(/\u00a0/g, " ");
 export const sinal = (v: number, f = fmt) => (v > 0 ? "+" : v < 0 ? "−" : "") + f(Math.abs(v));
 export const fmtPct = (v: number) => `${Math.round(v * 100)}%`;
 export const rotuloMes = (ano: number, mes: number) => `${MES_ABREV[mes - 1]}/${String(ano).slice(2)}`;
+
+/** Soma meses a uma data ISO, mantendo o dia (ou o último dia do mês quando ele não existe, ex.: 31/01 + 1 = 28/02). */
+export function somaMeses(iso: string, n: number): string {
+  const y = Number(iso.slice(0, 4)), m = Number(iso.slice(5, 7)) - 1 + n, d = Number(iso.slice(8, 10));
+  const ano = y + Math.floor(m / 12), mes = ((m % 12) + 12) % 12;
+  const ultimo = new Date(Date.UTC(ano, mes + 1, 0)).getUTCDate();
+  return `${ano}-${String(mes + 1).padStart(2, "0")}-${String(Math.min(d, ultimo)).padStart(2, "0")}`;
+}
+
+/** Uma linha por parcela, mês a mês a partir da data da 1ª, com "(k/n)" na descrição. */
+export function gerarParcelas(l: Omit<Lancamento, "id" | "mes" | "ano">, n: number): Omit<Lancamento, "id">[] {
+  const base = l.descricao.trim() || l.categoria;
+  return Array.from({ length: n }, (_, i) => {
+    const data = somaMeses(l.data, i);
+    return { ...l, data, mes: Number(data.slice(5, 7)), ano: Number(data.slice(0, 4)), descricao: `${base} (${i + 1}/${n})` };
+  });
+}
+
+/** Próximo ID da aba Parcelamentos (P001, P002...). */
+export function nextParcId(ids: string[]): string {
+  let max = 0;
+  for (const id of ids) { const m = /^P(\d+)$/i.exec(id.trim()); if (m) max = Math.max(max, Number(m[1])); }
+  return `P${String(max + 1).padStart(3, "0")}`;
+}

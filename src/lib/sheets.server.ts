@@ -1,4 +1,4 @@
-import { nextId, parseRow, type Lancamento } from "./finance";
+import { gerarParcelas, nextId, nextParcId, parseRow, type Lancamento } from "./finance";
 import { SPREADSHEET_ID } from "./sheets.config";
 export { SPREADSHEET_ID } from "./sheets.config";
 
@@ -27,25 +27,27 @@ async function call<T = { values?: unknown[][] }>(url: string, init?: RequestIni
   return res.json() as Promise<T>;
 }
 
-let sheetIdCache: number | null = null;
+export const ABA_PARC = "Parcelamentos";
+const sheetIdCache = new Map<string, number>();
 
-/** Número interno da aba Lancamentos, lido uma vez e guardado em memória. */
-async function sheetId(): Promise<number> {
-  if (sheetIdCache !== null) return sheetIdCache;
+/** Número interno de uma aba, lido uma vez e guardado em memória. */
+async function sheetId(title: string = ABA): Promise<number> {
+  const cached = sheetIdCache.get(title);
+  if (cached !== undefined) return cached;
   const j = await call<{ sheets?: { properties?: { sheetId?: number; title?: string } }[] }>(
     `${GATEWAY_URL}/spreadsheets/${SPREADSHEET_ID}?fields=sheets.properties`,
   );
-  const found = j.sheets?.find((s) => s.properties?.title === ABA)?.properties?.sheetId;
-  if (typeof found !== "number") throw new Error(`Aba ${ABA} não encontrada na planilha`);
-  sheetIdCache = found;
+  const found = j.sheets?.find((s) => s.properties?.title === title)?.properties?.sheetId;
+  if (typeof found !== "number") throw new Error(`Aba ${title} não encontrada na planilha`);
+  sheetIdCache.set(title, found);
   return found;
 }
 
 /** Insere uma linha em branco na posição 2 (índice 1), empurrando as demais para baixo. */
-export function insertTopRequest(id: number) {
+export function insertTopRequest(id: number, rows = 1) {
   return {
     insertDimension: {
-      range: { sheetId: id, dimension: "ROWS", startIndex: 1, endIndex: 2 },
+      range: { sheetId: id, dimension: "ROWS", startIndex: 1, endIndex: 1 + rows },
       inheritFromBefore: false,
     },
   };
@@ -112,4 +114,46 @@ export async function deleteLancamentoRow(lancId: string): Promise<{ id: string 
     body: JSON.stringify({ requests: [deleteRowRequest(await sheetId(), row)] }),
   });
   return { id: lancId };
+}
+
+/** Linha da aba Parcelamentos (A:H e K:L; I, J, M e N são fórmulas do cabeçalho). */
+export function buildParcRow(l: Omit<Lancamento, "id" | "mes" | "ano">, n: number, id: string, hoje: string): (string | number)[] {
+  return [id, `'${hoje}`, l.descricao.trim() || l.categoria, l.categoria, l.tipo, l.valor, n, l.data];
+}
+
+/**
+ * Compra parcelada: grava o resumo na aba Parcelamentos e uma linha por parcela em Lancamentos,
+ * nos meses certos, para as abas de ano somarem sozinhas.
+ */
+export async function saveParcelado(l: Omit<Lancamento, "id" | "mes" | "ano">, n: number, hoje: string): Promise<Lancamento[]> {
+  const j = await call<{ valueRanges?: { values?: unknown[][] }[] }>(
+    `${GATEWAY_URL}/spreadsheets/${SPREADSHEET_ID}/values:batchGet?ranges=${ABA}!A2:A&ranges=${ABA_PARC}!A2:A`,
+  );
+  const lancIds = (j.valueRanges?.[0]?.values ?? []).map((r) => String(r[0] ?? ""));
+  const parcIds = (j.valueRanges?.[1]?.values ?? []).map((r) => String(r[0] ?? ""));
+  const pid = nextParcId(parcIds);
+  const parcelas = gerarParcelas(l, n);
+  const ids: string[] = [];
+  for (let i = 0; i < n; i++) ids.push(nextId([...lancIds, ...ids]));
+  const criados = parcelas.map((p, i) => ({ ...p, id: ids[i]! }));
+  // Mais recente (maior ID) no topo, como na aba hoje.
+  const linhas = [...criados].reverse().map((c) => buildRow(c, c.id));
+  const [lid, parcSheet] = [await sheetId(ABA), await sheetId(ABA_PARC)];
+  await call(`${GATEWAY_URL}/spreadsheets/${SPREADSHEET_ID}:batchUpdate`, {
+    method: "POST",
+    body: JSON.stringify({ requests: [insertTopRequest(lid, n), insertTopRequest(parcSheet)] }),
+  });
+  const parc = buildParcRow(l, n, pid, hoje);
+  await call(`${GATEWAY_URL}/spreadsheets/${SPREADSHEET_ID}/values:batchUpdate`, {
+    method: "POST",
+    body: JSON.stringify({
+      valueInputOption: "USER_ENTERED",
+      data: [
+        { range: `${ABA}!A2:J${1 + n}`, values: linhas },
+        { range: `${ABA_PARC}!A2:H2`, values: [parc] },
+        { range: `${ABA_PARC}!K2:L2`, values: [[l.pagamento ?? "", l.classificacao ?? ""]] },
+      ],
+    }),
+  });
+  return criados;
 }

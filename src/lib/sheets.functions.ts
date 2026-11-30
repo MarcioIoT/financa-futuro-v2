@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { deleteLancamentoRow, listLancamentos, saveLancamento, updateLancamentoRow } from "./sheets.server";
+import { deleteLancamentoRow, listLancamentos, saveLancamento, saveParcelado, updateLancamentoRow } from "./sheets.server";
 
 export const getLancamentos = createServerFn({ method: "GET" }).handler(async () => listLancamentos());
 
@@ -33,3 +33,14 @@ export const updateLancamento = createServerFn({ method: "POST" })
 export const deleteLancamento = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ id: z.string().trim().min(1).max(40) }).parse(d))
   .handler(async ({ data }) => deleteLancamentoRow(data.id));
+
+export const addParcelado = createServerFn({ method: "POST" })
+  .inputValidator((d) => schema.extend({
+    tipo: z.enum(["Despesa Fixa", "Despesa Variável"]),
+    parcelas: z.number().int().min(2).max(72),
+    hoje: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  }).parse(d))
+  .handler(async ({ data }) => {
+    const { parcelas, hoje, ...l } = data;
+    return saveParcelado(l, parcelas, hoje);
+  });

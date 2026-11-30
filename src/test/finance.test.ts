@@ -79,3 +79,22 @@ describe("porClassificacao", () => {
     expect(parseRow(["L1", "2026-11-01", "Nov", 2026, "Despesa Variável", "c", "d", 10, "Pix", "Essencial"])?.classificacao).toBe("Essencial");
   });
 });
+
+import { gerarParcelas, somaMeses, nextParcId } from "@/lib/finance";
+describe("parcelamentos", () => {
+  const base = { data: "2026-01-31", tipo: "Despesa Variável" as const, categoria: "Eletrônicos", descricao: "Notebook", valor: 300 };
+  it("gera uma linha por parcela, mês a mês, com (k/n) na descrição", () => {
+    const p = gerarParcelas(base, 10);
+    expect(p).toHaveLength(10);
+    expect(p[0]).toMatchObject({ data: "2026-01-31", mes: 1, ano: 2026, descricao: "Notebook (1/10)", valor: 300 });
+    expect(p[9]).toMatchObject({ mes: 10, ano: 2026, descricao: "Notebook (10/10)" });
+  });
+  it("vira o ano e ajusta o dia em meses mais curtos", () => {
+    expect(somaMeses("2026-01-31", 1)).toBe("2026-02-28");
+    expect(somaMeses("2026-11-15", 3)).toBe("2027-02-15");
+  });
+  it("numera os parcelamentos como P001, P002...", () => {
+    expect(nextParcId([])).toBe("P001");
+    expect(nextParcId(["P001", "P009"])).toBe("P010");
+  });
+});
